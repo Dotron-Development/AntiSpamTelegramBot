@@ -282,6 +282,8 @@ See [the web setup guide](src/web/README.md) for additional frontend configurati
 
 Messages starting with `@BotName` invoke a Microsoft Agent Framework agent backed by Azure OpenAI Responses. The chat-level command cooldown applies to mentions and `/report`, but not to `/search` or `/stat`. A new agent run is created for each mention; conversations are not shared between chats or requests, and Responses storage is disabled (`store: false`).
 
+The mention prompt calls for a short, sharp refusal when someone asks the bot to impersonate an object or carry out a degrading order, without insulting the sender or playing along. “Pretend you're a toaster” gets pushback; “How does a toaster work?” is an ordinary question. If a mention mixes the two, the bot should decline the role and answer the question in its own voice.
+
 The agent has hosted web search backed by Bing and, for Telegram mentions, local `get_message_history` and `search_channel_posts` tools. Ordinary questions can be answered without tools. Initial mention payloads contain `Question`, `From`, explicit `ReplyTo` and `Conversation` metadata (chat/message IDs, UTC mention date and optional reply date), not surrounding messages. Requests without Telegram conversation context do not expose either local tool.
 
 To find a channel post, ask `@BotName найди пост про async/await` in the linked discussion group. The agent uses the same index as `/search` and receives up to five candidate titles and original post links. It selects only the best matches and can return just one link, even when the index returns five.
