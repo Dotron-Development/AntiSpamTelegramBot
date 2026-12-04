@@ -63,7 +63,41 @@ public sealed class PostSnapshotTests
         var results = (await search.FindAsync(channel, "async"))!;
         Assert.Equal(new long[] { 10, 2 }, results.Select(hit => hit.MessageId));
         Assert.Equal(1, storage.Downloads);
-        Assert.Contains("https://t.me/c/1234567890/10\">Async &amp; &lt;await&gt;", SearchCommand.Format(results, channel));
+        Assert.Contains("https://t.me/c/1234567890/10\">Async &amp; &lt;await&gt;",
+            SearchCommand.Format([new(results[0].Title, "https://t.me/c/1234567890/10")]));
+    }
+
+    [Theory]
+    [InlineData("async", new long[] { 2 })]
+    [InlineData("unrelated", new long[] { })]
+    [InlineData("async #dotnet", new long[] { })]
+    [InlineData("#dotnet", new long[] { 5 })]
+    public async Task ReturnsOnlyPostsThatMeetTheRelevanceThreshold(string query, long[] expectedIds)
+    {
+        var storage = new SnapshotStorage();
+        var queryVector = Post(1, 1).Vectors[0];
+        var partialMatch = queryVector.ToArray();
+        partialMatch[1] = 4;
+        var weakMatch = queryVector.ToArray();
+        weakMatch[1] = 10;
+        var taggedMatch = queryVector.ToArray();
+        taggedMatch[1] = 3;
+        var archive = new IndexedPost[]
+        {
+            new(2, "Async basics", [partialMatch]),
+            new(3, "Async news", [weakMatch]),
+            new(4, "Other topics", [partialMatch]),
+            new(5, "Tips #dotnet", [taggedMatch])
+        };
+        const long channel = -1001234567890;
+        await new PostSnapshotBuilder(new VectorSource(archive), storage)
+            .RebuildAsync(new SnapshotResetJob(channel, DateTimeOffset.UtcNow), default);
+        var search = new PostSearch(storage, new QueryEmbeddings(queryVector));
+
+        var results = await search.FindAsync(channel, query);
+
+        Assert.NotNull(results);
+        Assert.Equal(expectedIds, results.Select(hit => hit.MessageId));
     }
 
     [Fact]
@@ -145,7 +179,7 @@ public sealed class PostSnapshotTests
         return new IndexedPost(id, $"Post {id}", [vector]);
     }
 
-    private sealed class VectorSource(IndexedPost[] posts) : IPostVectorRepository
+    internal sealed class VectorSource(IndexedPost[] posts) : IPostVectorRepository
     {
         public async IAsyncEnumerable<IndexedPost> ListAsync(long chatId,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -159,7 +193,7 @@ public sealed class PostSnapshotTests
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class SnapshotStorage : IPostSnapshotRepository
+    internal sealed class SnapshotStorage(string? expectedName = null) : IPostSnapshotRepository
     {
         public string? Name { get; private set; }
         public DateTimeOffset RequestedAt { get; private set; }
@@ -179,7 +213,7 @@ public sealed class PostSnapshotTests
         public Task<SnapshotBlob?> FindAsync(string name, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SnapshotDownload?> OpenIfChangedAsync(string name, string? etag, CancellationToken cancellationToken)
         {
-            Assert.Equal(Name, name);
+            Assert.Equal(expectedName ?? Name, name);
             Downloads++;
             return Task.FromResult(Bytes is { } bytes ? new SnapshotDownload("test", bytes.Length, new MemoryStream(bytes)) : null);
         }
