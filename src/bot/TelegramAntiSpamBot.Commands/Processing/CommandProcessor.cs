@@ -32,12 +32,25 @@ namespace TelegramAntiSpamBot.Commands
                     }
                 }
 
-                if (command.IsCoolDownCommand && !await calls.TryAcquireAsync(message.Chat.Id, command.Command, DateTimeOffset.UtcNow,
-                    configuration.CommandCooldown))
+                if (command.IsCoolDownCommand)
                 {
-                    logger.LogInformation("Skipping command {command} for chat {chatId}: cooldown {cooldown} is active",
-                        command.Command, message.Chat.Id, configuration.CommandCooldown);
-                    return;
+                    var (acquired, retryAfter) = await calls.TryAcquireAsync(message.Chat.Id, command.Command,
+                        DateTimeOffset.UtcNow, configuration.CommandCooldown);
+                    if (!acquired)
+                    {
+                        if (retryAfter is { } remaining)
+                        {
+                            logger.LogInformation("Skipping command {command} for chat {chatId}: cooldown ends in {remaining}",
+                                command.Command, message.Chat.Id, remaining);
+                            await command.OnCooldownAsync(message, remaining);
+                        }
+                        else
+                        {
+                            logger.LogInformation("Skipping command {command} for chat {chatId}: concurrent acquisition conflict",
+                                command.Command, message.Chat.Id);
+                        }
+                        return;
+                    }
                 }
                 await command.ProcessAsync(update);
             }

@@ -11,8 +11,8 @@ public class CommandCallsRepositoryTests
         var table = new CallsTable();
         using var services = CreateServices(table);
 
-        Assert.True(await services.GetRequiredService<ICommandCallsRepository>()
-            .TryAcquireAsync(-100, "/stat", Now.ToOffset(TimeSpan.FromHours(2)), TimeSpan.FromMinutes(5)));
+        Assert.True((await services.GetRequiredService<ICommandCallsRepository>()
+            .TryAcquireAsync(-100, "/stat", Now.ToOffset(TimeSpan.FromHours(2)), TimeSpan.FromMinutes(5))).Acquired);
 
         Assert.Equal("-100", table.Saved!.PartitionKey);
         Assert.Equal("%2Fstat", table.Saved.RowKey);
@@ -31,8 +31,10 @@ public class CommandCallsRepositoryTests
         var table = new CallsTable { Existing = Entry(Now.AddSeconds(-elapsedSeconds)) };
         using var services = CreateServices(table);
 
-        Assert.Equal(allowed, await services.GetRequiredService<ICommandCallsRepository>()
-            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5)));
+        var result = await services.GetRequiredService<ICommandCallsRepository>()
+            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5));
+        Assert.Equal(allowed, result.Acquired);
+        Assert.Equal(allowed ? (TimeSpan?)null : TimeSpan.FromSeconds(300 - elapsedSeconds), result.RetryAfter);
 
         Assert.Equal(allowed, table.Saved is not null);
         if (allowed)
@@ -46,17 +48,21 @@ public class CommandCallsRepositoryTests
     [Theory]
     [InlineData(false, 409)]
     [InlineData(true, 412)]
-    public async Task ConcurrentWinnerIsSilentlyRejected(bool exists, int status)
+    public async Task ConcurrentLoserUsesWinnersTimestamp(bool exists, int status)
     {
         var table = new CallsTable
         {
             Existing = exists ? Entry(Now.AddMinutes(-5)) : null,
-            WriteFailure = status
+            WriteFailure = status,
+            ConcurrentEntry = Entry(Now)
         };
         using var services = CreateServices(table);
 
-        Assert.False(await services.GetRequiredService<ICommandCallsRepository>()
-            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5)));
+        var result = await services.GetRequiredService<ICommandCallsRepository>()
+            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5));
+        Assert.False(result.Acquired);
+        Assert.Equal(TimeSpan.FromMinutes(5), result.RetryAfter);
+        Assert.Null(table.Saved);
     }
 
     [Fact]
@@ -65,7 +71,7 @@ public class CommandCallsRepositoryTests
         var table = new CallsTable { MissingTable = true };
         using var services = CreateServices(table);
 
-        Assert.True(await services.GetRequiredService<ICommandCallsRepository>().TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5)));
+        Assert.True((await services.GetRequiredService<ICommandCallsRepository>().TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromMinutes(5))).Acquired);
         Assert.Equal(1, table.Created);
         Assert.NotNull(table.Saved);
     }
@@ -78,7 +84,7 @@ public class CommandCallsRepositoryTests
         var table = new CallsTable { Existing = Entry(Now) };
         using var services = CreateServices(table);
 
-        Assert.True(await services.GetRequiredService<ICommandCallsRepository>().TryAcquireAsync(chatId, command, Now, TimeSpan.FromMinutes(5)));
+        Assert.True((await services.GetRequiredService<ICommandCallsRepository>().TryAcquireAsync(chatId, command, Now, TimeSpan.FromMinutes(5))).Acquired);
         Assert.Equal(chatId.ToString(), table.Saved!.PartitionKey);
         Assert.Equal(Uri.EscapeDataString(command), table.Saved.RowKey);
     }
@@ -94,7 +100,7 @@ public class CommandCallsRepositoryTests
         using var services = CreateServices(table);
         var repository = services.GetRequiredService<ICommandCallsRepository>();
 
-        Assert.True(await repository.TryAcquireAsync(-100, command, Now, TimeSpan.FromMinutes(5)));
+        Assert.True((await repository.TryAcquireAsync(-100, command, Now, TimeSpan.FromMinutes(5))).Acquired);
         Assert.Equal(rowKey, table.Saved!.RowKey);
 
         table.Rows.Add(table.Saved);
@@ -111,8 +117,8 @@ public class CommandCallsRepositoryTests
     {
         var table = new CallsTable { Existing = Entry(Now.AddSeconds(-elapsedSeconds)) };
         using var services = CreateServices(table);
-        Assert.Equal(allowed, await services.GetRequiredService<ICommandCallsRepository>()
-            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromSeconds(cooldownSeconds)));
+        Assert.Equal(allowed, (await services.GetRequiredService<ICommandCallsRepository>()
+            .TryAcquireAsync(-100, "/stat", Now, TimeSpan.FromSeconds(cooldownSeconds))).Acquired);
     }
 
     [Theory]
@@ -154,7 +160,8 @@ public class CommandCallsRepositoryTests
 
     private sealed class CallsTable : TableClient
     {
-        public TableEntity? Existing { get; init; }
+        public TableEntity? Existing { get; set; }
+        public TableEntity? ConcurrentEntry { get; init; }
         public TableEntity? Saved { get; private set; }
         public ETag UpdateETag { get; private set; }
         public int? WriteFailure { get; init; }
@@ -192,7 +199,10 @@ public class CommandCallsRepositoryTests
             if (MissingTable)
                 throw new RequestFailedException(404, "Table not found");
             if (WriteFailure is { } status)
+            {
+                Existing = ConcurrentEntry;
                 throw new RequestFailedException(status, "Concurrent write");
+            }
             Saved = (TableEntity)(object)entity;
             return Task.FromResult<Response>(null!);
         }
@@ -204,7 +214,10 @@ public class CommandCallsRepositoryTests
             UpdateETag = ifMatch;
             Assert.Equal(TableUpdateMode.Replace, mode);
             if (WriteFailure is { } status)
+            {
+                Existing = ConcurrentEntry;
                 throw new RequestFailedException(status, "Concurrent write");
+            }
             Saved = (TableEntity)(object)entity;
             return Task.FromResult<Response>(null!);
         }

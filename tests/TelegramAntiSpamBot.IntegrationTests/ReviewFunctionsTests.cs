@@ -1427,7 +1427,7 @@ public class ReviewFunctionsTests
                 {
                     case nameof(ICommandCallsRepository.TryAcquireAsync):
                         PreviewCall = ((long)arguments[0]!, (string)arguments[1]!, (TimeSpan)arguments[3]!);
-                        return Task.FromResult(AllowCommandCall);
+                        return Task.FromResult((AllowCommandCall, AllowCommandCall ? (TimeSpan?)null : TimeSpan.FromMinutes(2)));
                     case nameof(ICommandCallsRepository.GetPageAsync):
                         HistoryQuery = ((long?)arguments[0], (int)arguments[1]!, (string?)arguments[2]);
                         if (method.DeclaringType == typeof(ICommandCallsRepository))
