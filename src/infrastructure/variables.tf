@@ -130,8 +130,8 @@ variable "mention" {
     capacity = number
   })
   default = {
-    name     = "gpt-6.1-terra"
-    version  = "2026-10-26"
+    name     = "gpt-6-luna"
+    version  = "2026-09-22"
     capacity = 10
   }
 }

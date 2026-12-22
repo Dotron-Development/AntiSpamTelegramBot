@@ -18,8 +18,8 @@ spam_recognition = {
   capacity = 50
 }
 mention = {
-  name     = "gpt-6.1-terra"
-  version  = "2026-10-26"
+  name     = "gpt-6.3-astra"
+  version  = "2026-12-11"
   capacity = 100
 }
 search_embedding_capacity     = 990
