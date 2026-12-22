@@ -242,15 +242,22 @@ public class MentionCommandTests
         Assert.Equal(0, fixture.Ai.Requests);
     }
 
-    [Fact]
-    public async Task CooldownSkipsAiAndKeepsInvocation()
+    [Theory]
+    [InlineData(1, "1s")]
+    [InlineData(59001, "1m 00s")]
+    [InlineData(124001, "2m 05s")]
+    public async Task CooldownRepliesWithRoundedUpWaitWithoutCallingAi(int remainingMilliseconds, string wait)
     {
         using var fixture = new Fixture();
-        fixture.Calls.Allowed = false;
+        fixture.Calls.RetryAfter = TimeSpan.FromMilliseconds(remainingMilliseconds);
         await fixture.Processor.ProcessCommand(fixture.Update);
         Assert.Equal(1, fixture.Calls.Count);
         Assert.Empty(fixture.Telegram.Deleted);
-        Assert.Empty(fixture.Telegram.Sent);
+        var sent = Assert.Single(fixture.Telegram.Sent);
+        var text = sent.GetProperty("text").GetString();
+        Assert.Matches("^Sorry bro, I'm busy .+\\. Try again in ", text!);
+        Assert.EndsWith($"Try again in {wait}.", text);
+        Assert.Equal(1000, sent.GetProperty("reply_parameters").GetProperty("message_id").GetInt32());
         Assert.Equal(0, fixture.Ai.Requests);
     }
 
@@ -698,18 +705,18 @@ public class MentionCommandTests
 
     private sealed class CallsStub : ICommandCallsRepository
     {
-        public bool Allowed { get; set; } = true;
+        public TimeSpan? RetryAfter { get; set; }
         public int Count { get; private set; }
         public string? Command { get; private set; }
         public TimeSpan Cooldown { get; private set; }
-        public Task<bool> TryAcquireAsync(long chatId, string command, DateTimeOffset now, TimeSpan cooldown,
+        public Task<(bool Acquired, TimeSpan? RetryAfter)> TryAcquireAsync(long chatId, string command, DateTimeOffset now, TimeSpan cooldown,
             CancellationToken cancellationToken = default)
         {
             Assert.Equal(-100, chatId);
             Count++;
             Command = command;
             Cooldown = cooldown;
-            return Task.FromResult(Allowed);
+            return Task.FromResult((RetryAfter is null, RetryAfter));
         }
         public Task<CommandCallPage> GetPageAsync(long? chatId, int pageSize, string? continuationToken,
             CancellationToken cancellationToken = default) => Task.FromResult(new CommandCallPage([], null));

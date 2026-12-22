@@ -26,24 +26,16 @@ internal sealed class CommandCallsRepository(
         return new CommandCallPage([], null);
     }
 
-    public async Task<bool> TryAcquireAsync(long chatId, string command, DateTimeOffset now, TimeSpan cooldown,
+    public async Task<(bool Acquired, TimeSpan? RetryAfter)> TryAcquireAsync(long chatId, string command, DateTimeOffset now, TimeSpan cooldown,
         CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cooldown, TimeSpan.Zero);
         var partition = chatId.ToString(CultureInfo.InvariantCulture);
         var rowKey = Uri.EscapeDataString(command);
-        TableEntity? previous = null;
-        try
-        {
-            previous = (await table.GetEntityAsync<TableEntity>(partition, rowKey,
-                cancellationToken: cancellationToken)).Value;
-        }
-        catch (RequestFailedException exception) when (exception.Status == 404)
-        {
-        }
+        var previous = await GetEntryAsync(partition, rowKey, cancellationToken);
 
-        if (previous?.GetDateTimeOffset("lastCall") is { } lastCall && now - lastCall < cooldown)
-            return false;
+        if (GetRetryAfter(previous, now, cooldown) is { } retryAfter)
+            return (false, retryAfter);
 
         var entry = new TableEntity(partition, rowKey) { ["lastCall"] = now.ToUniversalTime() };
         try
@@ -64,11 +56,30 @@ internal sealed class CommandCallsRepository(
                     await table.AddEntityAsync(entry, cancellationToken);
                 }
             }
-            return true;
+            return (true, null);
         }
         catch (RequestFailedException exception) when (exception.Status is 409 or 412)
         {
-            return false;
+            var winner = await GetEntryAsync(partition, rowKey, cancellationToken);
+            return (false, GetRetryAfter(winner, now, cooldown));
         }
     }
+
+    private async Task<TableEntity?> GetEntryAsync(string partition, string rowKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await table.GetEntityAsync<TableEntity>(partition, rowKey,
+                cancellationToken: cancellationToken)).Value;
+        }
+        catch (RequestFailedException exception) when (exception.Status == 404)
+        {
+            return null;
+        }
+    }
+
+    private static TimeSpan? GetRetryAfter(TableEntity? entry, DateTimeOffset now, TimeSpan cooldown) =>
+        entry?.GetDateTimeOffset("lastCall") is { } lastCall && now - lastCall < cooldown
+            ? cooldown - (now - lastCall)
+            : null;
 }

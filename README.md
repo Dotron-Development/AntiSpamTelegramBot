@@ -280,7 +280,7 @@ See [the web setup guide](src/web/README.md) for additional frontend configurati
 
 ## 10. Mention Agent and Web Search
 
-Messages starting with `@BotName` invoke a Microsoft Agent Framework agent backed by Azure OpenAI Responses. The chat-level command cooldown applies to mentions and `/report`, but not to `/search` or `/stat`. A new agent run is created for each mention; conversations are not shared between chats or requests, and Responses storage is disabled (`store: false`).
+Messages starting with `@BotName` invoke a Microsoft Agent Framework agent backed by Azure OpenAI Responses. The chat-level command cooldown applies to mentions and `/report`, but not to `/search` or `/stat`. During cooldown, the bot replies to mentions with the remaining wait without running the agent or extending the cooldown. A new agent run is created for each accepted mention; conversations are not shared between chats or requests, and Responses storage is disabled (`store: false`).
 
 The mention prompt calls for a short, sharp refusal when someone asks the bot to impersonate an object or carry out a degrading order, without insulting the sender or playing along. “Pretend you're a toaster” gets pushback; “How does a toaster work?” is an ordinary question. If a mention mixes the two, the bot should decline the role and answer the question in its own voice.
 

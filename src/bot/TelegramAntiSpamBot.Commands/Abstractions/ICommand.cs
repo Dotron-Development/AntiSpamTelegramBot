@@ -13,5 +13,7 @@ namespace TelegramAntiSpamBot.Commands
             SlashCommandSyntax.MatchLength(message, Command, botName) != 0;
 
         Task ProcessAsync(Update update);
+
+        Task OnCooldownAsync(Message message, TimeSpan retryAfter) => Task.CompletedTask;
     }
 }
