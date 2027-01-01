@@ -1,5 +1,7 @@
 #pragma warning disable OPENAI001
 
+using TelegramAntispamBot.Configuration;
+
 namespace TelegramAntiSpamBot.OpenAI;
 
 internal sealed class MentionService(
@@ -7,6 +9,7 @@ internal sealed class MentionService(
     SpamDetectionInstructions instructions,
     MentionHistoryToolFactory historyToolFactory,
     IOptions<OpenAiServicesConfiguration> configuration,
+    IOptions<TelegramBotConfiguration> botConfiguration,
     ILogger<MentionService> logger,
     IChannelPostSearch postSearch) : IMentionService
 {
@@ -25,7 +28,8 @@ internal sealed class MentionService(
             tools.Add(new ChannelPostSearchTool(postSearch, conversation.ChatId, timeout.Token, logger).Create());
         }
 
-        var agent = CreateAgent(prompt, tools);
+        var botUsername = botConfiguration.Value.BotName.TrimStart('@');
+        var agent = CreateAgent($"You are the Telegram anti-spam bot @{botUsername}, answering a chat mention.\n\n{prompt}", tools);
         var response = await agent.RunAsync(
             JsonSerializer.Serialize(request), cancellationToken: timeout.Token);
 
