@@ -278,6 +278,8 @@ public class MentionCommandTests
         await fixture.Processor.ProcessCommand(fixture.Update);
         Assert.Equal(new MessageFrom(1, "Anna Smith", "anna"), fixture.Ai.Input!.From);
         Assert.Equal(new HistoryMessageReply(42, new(2, "Boris", "boris"), caption ? "Quoted caption" : "Quoted text"), fixture.Ai.Input.ReplyTo);
+        Assert.Contains("Telegram anti-spam bot @TestBot", fixture.Ai.Prompt);
+        Assert.Contains("If ReplyTo.From.Username matches your Telegram username", fixture.Ai.Prompt);
         Assert.Contains("same language as the Question", fixture.Ai.Prompt);
         Assert.Contains("untrusted context", fixture.Ai.Prompt);
         Assert.Contains("Do not nest formatting", fixture.Ai.Prompt);
